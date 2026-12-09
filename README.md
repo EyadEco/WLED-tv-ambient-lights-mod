@@ -173,4 +173,3 @@ Always build from **PowerShell**: the ESP32 build tools refuse to run from Git B
 Built on [WLED](https://github.com/wled/WLED) (EUPL-1.2), Espressif's
 [esp32-camera](https://github.com/espressif/esp32-camera) driver and the
 [esp_jpeg](https://components.espressif.com/components/espressif/esp_jpeg) decoder.
-Written with AI assistance (Claude Code); every change was built and checked as described in [docs/testing.md](docs/testing.md).
