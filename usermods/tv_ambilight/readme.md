@@ -3,7 +3,7 @@
 Camera-based ambilight for WLED on a single ESP32: an OV2640 watches the TV, the usermod averages the picture into
 screen zones, and the "TV Ambilight" effect maps the zones onto the LED strip behind the TV.
 
-**Status: Phase 7 (software part) — all features implemented, reviewed, with diagnostics for hardware benchmarking. Builds for `esp32s3_n16r8_tvamb` (main) and `esp32dev_tvamb`; not tested on hardware.**
+**Status: Phase 7 (software part) — all features implemented, reviewed, with diagnostics for hardware benchmarking. Builds for `esp32s3_n16r8_tvamb` (main), `esp32dev_tvamb` and `esp32cam_tvamb`; not tested on hardware.**
 
 - Main target: ESP32-S3-DevKitC-1 N16R8. Also: classic ESP32 DevKit V1 (OV2640 breakout) and AI-Thinker ESP32-CAM (`esp32cam_tvamb`, camera on board). Per-board default pins.
 - Classic ESP32: not compatible with `audioreactive` (both need I2S0). ESP32-S3: keep LEDs on RMT (WLED's parallel LED driver resets the shared LCD_CAM peripheral).
