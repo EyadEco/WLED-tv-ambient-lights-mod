@@ -1,0 +1,33 @@
+; TV Ambilight build environments.
+; Copy this file to WLED/platformio_override.ini (git-ignored by WLED), then build from the WLED folder:
+;   ..\.venv\Scripts\pio.exe run -e esp32s3_n16r8_tvamb     (main target; esp32dev_tvamb for the DevKit V1)
+; Run builds from PowerShell or cmd, not Git Bash: the Tasmota platform's idf_tools.py refuses MSYS shells.
+
+[env:esp32dev_tvamb]
+extends = env:esp32dev
+; audioreactive is intentionally NOT included: it uses I2S0, which the camera driver needs on classic ESP32
+custom_usermods = tv_ambilight = symlink://../usermods/tv_ambilight
+
+[env:esp32dev_tvamb_debug]
+extends = env:esp32dev_tvamb
+build_flags = ${env:esp32dev.build_flags}
+  -D WLED_DEBUG
+
+; ESP32-S3-DevKitC-1 N16R8 (16 MB flash, 8 MB octal PSRAM). Camera uses LCD_CAM, frame buffers in PSRAM.
+; Keep the LED strip on the RMT driver (one or a few strips): WLED's S3 "parallel" LED driver resets the shared LCD_CAM peripheral.
+[env:esp32s3_n16r8_tvamb]
+extends = env:esp32s3dev_16MB_opi
+custom_usermods = tv_ambilight = symlink://../usermods/tv_ambilight
+
+; AI-Thinker ESP32-CAM: classic ESP32 + 4 MB PSRAM + 4 MB flash, OV2640 on the board.
+; Board file "esp32cam" adds BOARD_HAS_PSRAM and the PSRAM cache fix for early chips; flash DIO 40 MHz.
+; LED default moved to GPIO 13 (WLED's PSRAM default 25 is camera VSYNC); default button disabled (GPIO 0 is camera XCLK).
+; No USB on the board: flash with an ESP32-CAM-MB adapter or a USB-serial adapter (IO0 to GND while flashing).
+[env:esp32cam_tvamb]
+extends = env:esp32dev
+board = esp32cam
+custom_usermods = tv_ambilight = symlink://../usermods/tv_ambilight
+build_flags = ${env:esp32dev.build_flags}
+  -D TVAMB_BOARD_AITHINKER
+  -D DATA_PINS=13
+  -D BTNPIN=-1

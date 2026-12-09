@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TV Ambilight for WLED: what was built</title>
+<style>
+	:root {
+		--wall: #262a33;
+		--wall-deep: #1d2027;
+		--panel: #2e333d;
+		--line: #3d4350;
+		--text: #ebe6dc;
+		--muted: #a9a59c;
+		--ok: #8fd19e;
+		--todo: #f0b35a;
+		--red: #e8453c;
+		--green: #3fc65a;
+		--blue: #3d6cf0;
+		--yellow: #f2d23a;
+	}
+	* { box-sizing: border-box; }
+	html { background: var(--wall); }
+	body {
+		margin: 0;
+		color: var(--text);
+		background: var(--wall);
+		font: 17px/1.6 "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+	}
+	h1, h2, h3 {
+		font-family: Bahnschrift, "DIN Alternate", "Arial Narrow", "Segoe UI", sans-serif;
+		font-weight: 600;
+		line-height: 1.15;
+		letter-spacing: .01em;
+	}
+	h1 { font-size: clamp(2rem, 4.6vw, 3.3rem); margin: 0 0 .5em; font-weight: 500; }
+	h2 { font-size: 1.6rem; margin: 0 0 .6em; }
+	h3 { font-size: 1.12rem; margin: 1.4em 0 .3em; }
+	p { margin: 0 0 1em; }
+	a { color: var(--text); text-underline-offset: 3px; }
+	a:focus-visible, summary:focus-visible { outline: 2px solid var(--yellow); outline-offset: 3px; }
+	code { font-family: Consolas, "Cascadia Mono", monospace; font-size: .9em; background: var(--wall-deep); padding: .1em .35em; border-radius: 4px; }
+	.col { max-width: 46rem; margin: 0 auto; padding: 0 1.5rem; }
+	section.col { padding: 3rem 1.5rem 2.5rem; } /* beats .col's horizontal-only padding */
+	section + section { border-top: 1px solid var(--line); }
+	.muted { color: var(--muted); }
+
+	/* hero: the TV lighting its own wall */
+	.hero { padding: 4rem 0 3rem; overflow: hidden; }
+	.stage { display: grid; place-items: center; height: clamp(230px, 34vw, 330px); margin-bottom: 2.6rem; }
+	.tv {
+		position: relative;
+		width: min(60vw, 460px);
+		aspect-ratio: 16 / 9;
+		border: 6px solid #0d0e11;
+		border-radius: 6px;
+		display: grid;
+		grid-template: 1fr 1fr / 1fr 1fr;
+		box-shadow:
+			-46px -30px 90px 10px color-mix(in srgb, var(--red) 70%, transparent),
+			46px -30px 90px 10px color-mix(in srgb, var(--green) 65%, transparent),
+			-46px 30px 90px 10px color-mix(in srgb, var(--blue) 70%, transparent),
+			46px 30px 90px 10px color-mix(in srgb, var(--yellow) 60%, transparent);
+		animation: drift 14s ease-in-out infinite alternate;
+	}
+	.tv span:nth-child(1) { background: var(--red); }
+	.tv span:nth-child(2) { background: var(--green); }
+	.tv span:nth-child(3) { background: var(--blue); }
+	.tv span:nth-child(4) { background: var(--yellow); }
+	.tv::after {
+		content: "";
+		position: absolute; inset: 0;
+		background: linear-gradient(160deg, rgba(255,255,255,.14), transparent 45%);
+	}
+	@keyframes drift {
+		to { filter: hue-rotate(40deg) saturate(1.1); }
+	}
+	@media (prefers-reduced-motion: reduce) { .tv { animation: none; } }
+	.lede { font-size: 1.15rem; max-width: 40rem; }
+
+	/* checked vs not checked */
+	.status { display: grid; grid-template-columns: 1fr 1fr; gap: 1.2rem; margin-top: 1.5rem; }
+	.status div { padding: 1.1rem 1.2rem; background: var(--panel); border-left: 4px solid; }
+	.status .ok { border-color: var(--ok); }
+	.status .todo { border-color: var(--todo); }
+	.status h3 { margin-top: 0; }
+	.status ul { margin: 0; padding-left: 1.1em; }
+	.status li { margin: .25em 0; }
+
+	/* pipeline */
+	.pipe { list-style: none; padding: 0; margin: 1.5rem 0; counter-reset: step; }
+	.pipe li {
+		counter-increment: step;
+		display: grid;
+		grid-template-columns: 2.4rem 1fr;
+		gap: 0 .9rem;
+		padding: .7rem 0;
+		border-bottom: 1px dashed var(--line);
+	}
+	.pipe li::before {
+		content: counter(step);
+		font-family: Bahnschrift, "Arial Narrow", sans-serif;
+		font-size: 1.4rem;
+		color: var(--muted);
+		text-align: right;
+	}
+	.pipe strong { display: block; }
+	.pipe .core { color: var(--muted); font-size: .92rem; }
+	.lanes { display: flex; gap: 1rem; flex-wrap: wrap; font-size: .92rem; color: var(--muted); }
+	.lanes b { color: var(--text); font-weight: 600; }
+
+	dl { margin: 1rem 0; }
+	dt { font-weight: 600; margin-top: 1.1rem; }
+	dd { margin: .2rem 0 0; color: var(--muted); }
+
+	table { width: 100%; border-collapse: collapse; margin: 1rem 0 1.5rem; font-size: .95rem; }
+	th, td { text-align: left; padding: .5rem .6rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+	th { font-weight: 600; color: var(--muted); }
+	td.n { font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+	.phases { list-style: none; padding: 0; margin: 1rem 0; }
+	.phases li { display: grid; grid-template-columns: 5.5rem 1fr; gap: 1rem; padding: .8rem 0; border-bottom: 1px solid var(--line); }
+	.phases .ph { font-family: Bahnschrift, "Arial Narrow", sans-serif; color: var(--muted); }
+
+	.note { padding: 1rem 1.2rem; background: var(--wall-deep); border-left: 4px solid var(--todo); margin: 1rem 0; }
+
+	ol.next { padding-left: 1.3em; }
+	ol.next li { margin: .5em 0; }
+
+	pre.tree { background: var(--wall-deep); padding: 1rem 1.2rem; overflow-x: auto; font: .88rem/1.5 Consolas, "Cascadia Mono", monospace; }
+
+	footer { padding: 2.5rem 0 3rem; color: var(--muted); font-size: .9rem; }
+
+	@media (max-width: 640px) {
+		body { font-size: 16px; }
+		.status { grid-template-columns: 1fr; }
+		.phases li { grid-template-columns: 1fr; gap: .2rem; }
+		.tv { width: 78vw; }
+	}
+</style>
+</head>
+<body>
+
+<header class="hero">
+	<div class="stage" aria-hidden="true">
+		<div class="tv"><span></span><span></span><span></span><span></span></div>
+	</div>
+	<div class="col">
+		<h1>A camera-based ambilight, built inside WLED</h1>
+		<p class="lede">An OV2640 camera watches your TV, an ESP32 works out the colours along each edge of the picture,
+		and the LED strip behind the TV shows them. It runs as an add-on to stock WLED, so the official app, web UI,
+		effects, presets and playlists keep working as before.</p>
+		<p class="muted">Summary of the work done on 8–9 December 2026. All the software is written and compiles; nothing
+		has run on real hardware yet.</p>
+	</div>
+</header>
+
+<main>
+<section class="col" aria-labelledby="where">
+	<h2 id="where">Where it stands</h2>
+	<div class="status">
+		<div class="ok">
+			<h3>Checked on this PC</h3>
+			<ul>
+				<li>Firmware compiles for the ESP32-S3 N16R8 (main) and the ESP32 DevKit V1</li>
+				<li>24 automated tests, 2,043 checks, all passing</li>
+				<li>A deliberately broken copy makes the tests fail, so they catch real bugs</li>
+				<li>Calibration page tested in a browser against a fake device</li>
+				<li>WLED's own source files are unchanged</li>
+			</ul>
+		</div>
+		<div class="todo">
+			<h3>Needs your board</h3>
+			<ul>
+				<li>Camera start-up and real frames</li>
+				<li>Frame rate, latency and memory under load</li>
+				<li>LED order around the TV</li>
+				<li>The official app, presets and playlists with the new effect</li>
+				<li>Long-running stability</li>
+			</ul>
+		</div>
+	</div>
+</section>
+
+<section class="col" aria-labelledby="how">
+	<h2 id="how">How it works</h2>
+	<p>The work is split across the ESP32's two processor cores so the camera never slows WLED down.</p>
+	<div class="lanes"><span><b>Core 0:</b> camera task (steps 1–4)</span><span><b>Core 1:</b> WLED and the effect (steps 5–8)</span></div>
+	<ol class="pipe">
+		<li><div><strong>Capture</strong><span class="core">The OV2640 takes a small 160×120 JPEG, five times a second by default.</span></div></li>
+		<li><div><strong>Decode at a quarter size</strong><span class="core">The chip's built-in JPEG decoder shrinks it to 40×30 while decoding, which is fast and already smooths away fine detail.</span></div></li>
+		<li><div><strong>Correct the camera angle</strong><span class="core">You mark the four corners of the TV in the picture; the math straightens the tilted view so each zone covers the right part of the screen.</span></div></li>
+		<li><div><strong>Average the zones</strong><span class="core">Sixteen zones (4×4) by default, each reduced to one colour. Black film bars can be ignored.</span></div></li>
+		<li><div><strong>Colour correction</strong><span class="core">Calibration gains, saturation, gain, gamma, minimum and maximum brightness, black-screen detection.</span></div></li>
+		<li><div><strong>Smoothing</strong><span class="core">Colours fade over a time you choose, so the LEDs stay calm even though the camera updates only five times a second.</span></div></li>
+		<li><div><strong>Map zones to LEDs</strong><span class="core">Each LED blends its nearest zones, so colour changes gradually along the strip instead of jumping at zone borders.</span></div></li>
+		<li><div><strong>WLED output</strong><span class="core">WLED applies its brightness, transitions and segment options and drives the strip as usual.</span></div></li>
+	</ol>
+</section>
+
+<section class="col" aria-labelledby="decisions">
+	<h2 id="decisions">Key decisions</h2>
+	<dl>
+		<dt>An add-on, not a new firmware</dt>
+		<dd>The code is a WLED usermod kept outside the WLED folder and pulled into the build. WLED itself is untouched, so it can be updated normally.</dd>
+		<dt>The ambilight is an ordinary effect</dt>
+		<dd>"TV Ambilight" appears in the effect list of the web UI and the official app, with sliders for Smoothing, Saturation, Gain and Min brightness. It works in presets, playlists and per segment. The app was not modified.</dd>
+		<dt>The camera only runs when needed</dt>
+		<dd>It starts when a visible segment uses the effect and stops 10 seconds after it stops being used, freeing its memory.</dd>
+		<dt>A TV-mode switch that survives updates</dt>
+		<dd><code>{"TVAmbilight":{"on":true}}</code> through the JSON API switches the main segment to the effect and back. Saved as a preset, it keeps working even if the effect's number changes in a later build.</dd>
+		<dt>The camera picture is protected</dt>
+		<dd>The calibration picture and any changes follow WLED's settings rules: local network only, plus the settings PIN if you set one.</dd>
+	</dl>
+</section>
+
+<section class="col" aria-labelledby="hw">
+	<h2 id="hw">Your hardware</h2>
+	<p>Main board: <strong>ESP32-S3-DevKitC-1 N16R8</strong> (16 MB flash, 8 MB PSRAM) with a jumper-wired OV2640 breakout. The ESP32 DevKit V1 also works as a second option.</p>
+	<table>
+		<thead><tr><th scope="col">Connection</th><th scope="col">ESP32-S3 GPIO</th></tr></thead>
+		<tbody>
+			<tr><td>Camera data D0–D7</td><td class="n">11, 9, 8, 10, 12, 18, 17, 16</td></tr>
+			<tr><td>VSYNC, HREF, PCLK</td><td class="n">6, 7, 13</td></tr>
+			<tr><td>XCLK, SDA, SCL</td><td class="n">15, 4, 5</td></tr>
+			<tr><td>PWDN, RESET</td><td class="n">tie PWDN to GND, RESET to 3.3 V</td></tr>
+			<tr><td>LED strip data</td><td class="n">14, through a level shifter</td></tr>
+		</tbody>
+	</table>
+	<div class="note">
+		<p><strong>Before you enable the camera,</strong> change WLED's LED pin from 16 to 14. Pin 16 is a camera data line on the S3.</p>
+		<p style="margin:0"><strong>Keep the LEDs on WLED's default RMT driver.</strong> WLED's "parallel" LED driver resets the same hardware block the camera uses.</p>
+	</div>
+	<p class="muted">Full wiring, power and pins to avoid: <code>docs/wiring.md</code>.</p>
+</section>
+
+<section class="col" aria-labelledby="phases">
+	<h2 id="phases">What each phase delivered</h2>
+	<ol class="phases">
+		<li><span class="ph">Phase 1</span><span>Read WLED's source and the camera driver. Found the conflicts: the sound-reactive add-on shares the camera's hardware on the classic ESP32, the camera needs a 32 KB block of memory there, and a possible I2C driver clash (checked in the code: no conflict). Installed the build tools and built stock WLED.</span></li>
+		<li><span class="ph">Phase 2</span><span>Camera manager and background task: capture, decode, error handling, pin and clock reservations, status on the Info page.</span></li>
+		<li><span class="ph">Phase 3</span><span>Image processing with automated tests: zone grid with angle correction, averaging, colour correction, smoothing.</span></li>
+		<li><span class="ph">Phase 4</span><span>LED layout (LEDs per edge, start corner, direction, offset, reversed edges) and the "TV Ambilight" effect.</span></li>
+		<li><span class="ph">Phase 5</span><span>Camera follows the effect, TV-mode switch in the JSON API and on the Info page, compatibility checklist.</span></li>
+		<li><span class="ph">Phase 6</span><span>Calibration page at <code>/ambilight</code>: live picture, draggable screen corners, zone colours, memory figures.</span></li>
+		<li><span class="ph">Phase 7</span><span>Code review with six fixes, including automatic camera recovery and protecting the camera picture. Added latency and timing read-outs and wrote the troubleshooting and performance guides. Hardware testing is still to do.</span></li>
+	</ol>
+</section>
+
+<section class="col" aria-labelledby="numbers">
+	<h2 id="numbers">Numbers</h2>
+	<table>
+		<thead><tr><th scope="col">Build</th><th scope="col">Static RAM</th><th scope="col">Flash used</th></tr></thead>
+		<tbody>
+			<tr><td>ESP32-S3 N16R8 with the add-on</td><td class="n">58,676 B</td><td class="n">41.5 %</td></tr>
+			<tr><td>ESP32 DevKit V1 with the add-on</td><td class="n">95,376 B</td><td class="n">86.6 %</td></tr>
+			<tr><td>Stock WLED, DevKit V1 (for comparison)</td><td class="n">85,848 B</td><td class="n">84.6 %</td></tr>
+		</tbody>
+	</table>
+	<p class="muted">Of the extra 9.5 KB on the DevKit V1, 9 KB is the camera driver itself, mostly tables for camera models we don't use. The add-on's own code adds about 450 bytes. Frame rate, latency and runtime memory still need measuring on your board.</p>
+</section>
+
+<section class="col" aria-labelledby="limits">
+	<h2 id="limits">Good to know</h2>
+	<ul>
+		<li>Turning TV mode off returns to the previous effect, but that is remembered only until a reboot; after one it falls back to Solid.</li>
+		<li>Presets that store the effect by number can point to another effect if you later add other add-ons. The TV-mode preset avoids this.</li>
+		<li>On the classic ESP32 the sound-reactive add-on cannot run together with the camera. On the S3 there is no such conflict, though the combination is untested.</li>
+		<li>Jumper wires for the camera should be short (under 10 cm); if pictures break up, lower the camera clock to 10 MHz.</li>
+	</ul>
+</section>
+
+<section class="col" aria-labelledby="files">
+	<h2 id="files">Where everything is</h2>
+<pre class="tree">tv ambient light/
+├─ usermods/tv_ambilight/   the add-on
+│  └─ core/                 code tested on the PC
+├─ test/host/               automated tests
+├─ docs/                    guides and this page
+├─ platformio_override.ini.example
+└─ WLED/                    stock WLED, unchanged</pre>
+</section>
+
+<section class="col" aria-labelledby="next">
+	<h2 id="next">Your next steps</h2>
+	<ol class="next">
+		<li>Wire the camera and strip as in <code>docs/wiring.md</code>.</li>
+		<li>Build and flash <code>esp32s3_n16r8_tvamb</code> from PowerShell (<code>docs/build-and-flash.md</code>).</li>
+		<li>Set the LED pin to 14, then enable the add-on in <em>Settings → Usermods → TVAmbilight</em>.</li>
+		<li>Open <code>http://&lt;wled-ip&gt;/ambilight</code>, drag the corners onto the TV picture and save.</li>
+		<li>Set the LED layout, then select the TV Ambilight effect.</li>
+		<li>Work through the hardware tests in <code>docs/testing.md</code> and fill in <code>docs/performance.md</code>. Send any Info-page or serial messages back for fixing.</li>
+	</ol>
+</section>
+</main>
+
+<footer class="col">
+	Built on WLED 17.0.0-dev (main branch, commit 7f83621) with Arduino-ESP32 3.3.8 and ESP-IDF 5.5.4.
+</footer>
+
+</body>
+</html>

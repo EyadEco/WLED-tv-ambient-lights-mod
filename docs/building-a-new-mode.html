@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Building a new WLED mode, and how TV Ambilight was built</title>
+<style>
+	:root {
+		--wall: #262a33;
+		--wall-deep: #1d2027;
+		--panel: #2e333d;
+		--line: #3d4350;
+		--text: #ebe6dc;
+		--muted: #a9a59c;
+		--ok: #8fd19e;
+		--todo: #f0b35a;
+		--red: #e8453c;
+		--green: #3fc65a;
+		--blue: #6b8ff5;
+		--yellow: #f2d23a;
+		--violet: #c08af0;
+		--cyan: #5fd0d6;
+		--mono: Consolas, "Cascadia Mono", "SF Mono", monospace;
+		--display: Bahnschrift, "DIN Alternate", "Arial Narrow", "Segoe UI", sans-serif;
+	}
+	* { box-sizing: border-box; }
+	html { background: var(--wall); }
+	body {
+		margin: 0;
+		color: var(--text);
+		background: var(--wall);
+		font: 17px/1.6 "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+	}
+	h1, h2, h3 { font-family: var(--display); font-weight: 600; line-height: 1.15; letter-spacing: .01em; }
+	h1 { font-size: clamp(2rem, 4.6vw, 3.2rem); margin: 0 0 .45em; font-weight: 500; }
+	h2 { font-size: 1.6rem; margin: 0 0 .6em; }
+	h3 { font-size: 1.12rem; margin: 1.6em 0 .35em; }
+	p { margin: 0 0 1em; }
+	a { color: var(--text); text-underline-offset: 3px; }
+	a:focus-visible { outline: 2px solid var(--yellow); outline-offset: 3px; }
+	code { font-family: var(--mono); font-size: .9em; background: var(--wall-deep); padding: .1em .35em; border-radius: 4px; }
+	.col { max-width: 48rem; margin: 0 auto; padding: 0 1.5rem; }
+	section.col { padding: 3rem 1.5rem 2.5rem; } /* beats .col's horizontal-only padding */
+	section + section { border-top: 1px solid var(--line); }
+	.muted { color: var(--muted); }
+	ul, ol { padding-left: 1.3em; }
+	li { margin: .35em 0; }
+
+	/* hero: the effect's metadata string, and the controls it turns into */
+	.hero { padding: 3.5rem 0 3rem; }
+	.lede { font-size: 1.15rem; max-width: 42rem; }
+	.decode { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 2rem; align-items: start; margin-top: 1.6rem; }
+	.meta {
+		font: clamp(1.05rem, 2.3vw, 1.45rem)/2.1 var(--mono);
+		margin: 2rem 0 0;
+	}
+	.meta span { border-bottom: 4px solid; padding-bottom: 2px; }	.k-name { border-color: var(--text) !important; }
+	.k-sl   { border-color: var(--red) !important; }
+	.k-co   { border-color: var(--yellow) !important; }
+	.k-pa   { border-color: var(--muted) !important; }
+	.k-fl   { border-color: var(--cyan) !important; }
+	.k-df   { border-color: var(--blue) !important; }
+	.legend { list-style: none; padding: 0; margin: 0; font-size: .93rem; }
+	.legend li { display: grid; grid-template-columns: 1rem 1fr; gap: .6rem; margin: .45em 0; }
+	.legend i { width: 1rem; height: .35rem; margin-top: .6em; border-radius: 2px; }
+	.legend i.k-name { background: var(--text); }
+	.legend i.k-sl { background: var(--red); }
+	.legend i.k-co { background: var(--yellow); }
+	.legend i.k-pa { background: var(--muted); }
+	.legend i.k-fl { background: var(--cyan); }
+	.legend i.k-df { background: var(--blue); }
+	.legend b { font-weight: 600; }
+
+	/* mock of the WLED effect panel the string produces */
+	.panel { background: var(--wall-deep); border-radius: 14px; padding: 1.1rem 1.2rem 1.3rem; border: 1px solid var(--line); }
+	.panel .fx { font-family: var(--display); font-size: 1.15rem; margin-bottom: .9rem; display: flex; justify-content: space-between; align-items: center; }
+	.panel .fx small { font-family: "Segoe UI", sans-serif; font-size: .78rem; color: var(--muted); }
+	.slider { margin: .75rem 0; font-size: .88rem; }
+	.slider span { display: flex; justify-content: space-between; color: var(--muted); }
+	.slider span b { color: var(--text); font-weight: 500; }
+	.track { height: 8px; border-radius: 4px; background: var(--line); margin-top: .3rem; position: relative; border-left: 3px solid var(--red); }
+	.track::after { content: ""; position: absolute; top: -4px; width: 16px; height: 16px; border-radius: 50%; background: var(--text); left: calc(var(--v) - 8px); }
+	.track > div { height: 100%; width: var(--v); background: color-mix(in srgb, var(--red) 55%, var(--line)); border-radius: 4px; }
+	.swatch { display: flex; align-items: center; gap: .6rem; margin-top: 1rem; font-size: .88rem; color: var(--muted); }
+	.swatch i { width: 26px; height: 26px; border-radius: 50%; background: #ffa000; border: 3px solid var(--yellow); }
+
+	/* where-to-put-it options */
+	.opts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; margin: 1.4rem 0; }
+	.opts div { background: var(--panel); padding: 1rem 1.1rem; border-top: 4px solid var(--line); }
+	.opts div.pick { border-top-color: var(--ok); }
+	.opts h3 { margin: 0 0 .4em; }
+	.opts p { font-size: .93rem; color: var(--muted); margin: 0 0 .6em; }
+	.opts p:last-child { margin: 0; }
+	.opts .tag { color: var(--ok); font-size: .85rem; }
+
+	/* recipe steps (a real sequence) */
+	.steps { list-style: none; padding: 0; margin: 1.5rem 0; counter-reset: step; }
+	.steps > li { counter-increment: step; display: grid; grid-template-columns: 2.4rem minmax(0, 1fr); gap: 0 .9rem; padding: 1rem 0; border-bottom: 1px dashed var(--line); margin: 0; }
+	.steps > li::before { content: counter(step); font-family: var(--display); font-size: 1.5rem; color: var(--muted); text-align: right; line-height: 1.2; }
+	.steps strong { display: block; font-size: 1.05rem; margin-bottom: .2rem; }
+	.steps p { margin: 0 0 .6em; }
+
+	pre {
+		background: var(--wall-deep);
+		padding: 1rem 1.2rem;
+		overflow-x: auto;
+		font: .86rem/1.55 var(--mono);
+		border-radius: 6px;
+		margin: .6rem 0 1rem;
+		tab-size: 2;
+	}
+	pre .c { color: #8c887f; }
+	pre .s { color: #e5c07b; }
+	pre .h { background: color-mix(in srgb, var(--ok) 18%, transparent); display: inline-block; width: 100%; }
+	.file { font-size: .82rem; color: var(--muted); margin: 1rem 0 -.3rem; }
+
+	/* two lanes: camera core vs WLED core */
+	.lanes { display: grid; grid-template-columns: 1fr 3.2rem 1fr; align-items: stretch; margin: 1.6rem 0; }
+	.lane { background: var(--panel); padding: 1rem 1.1rem; }
+	.lane h3 { margin: 0 0 .5rem; font-size: 1rem; }
+	.lane ol { margin: 0; padding-left: 1.2em; font-size: .92rem; }
+	.lane small { display: block; color: var(--muted); margin-top: .6rem; font-size: .82rem; }
+	.handoff { display: grid; place-items: center; text-align: center; font-size: .75rem; color: var(--muted); padding: 0 .2rem; }
+	.handoff b { display: block; font-size: 1.3rem; color: var(--yellow); font-weight: 400; }
+
+	table { width: 100%; border-collapse: collapse; margin: 1rem 0 1.5rem; font-size: .94rem; }
+	th, td { text-align: left; padding: .55rem .6rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+	th { font-weight: 600; color: var(--muted); }
+	td:first-child { white-space: nowrap; }
+
+	.dodont { display: grid; grid-template-columns: 1fr 1fr; gap: 1.2rem; margin: 1.2rem 0; }
+	.dodont div { background: var(--panel); padding: 1rem 1.2rem; border-left: 4px solid; }
+	.dodont .do { border-color: var(--ok); }
+	.dodont .dont { border-color: var(--red); }
+	.dodont h3 { margin-top: 0; }
+	.dodont ul { margin: 0; padding-left: 1.1em; font-size: .94rem; }
+
+	.note { padding: 1rem 1.2rem; background: var(--wall-deep); border-left: 4px solid var(--todo); margin: 1.2rem 0; }
+	.note p:last-child { margin: 0; }
+	footer { padding: 2.5rem 0 3rem; color: var(--muted); font-size: .9rem; }
+
+	@media (max-width: 760px) {
+		body { font-size: 16px; }
+		.decode, .opts, .dodont { grid-template-columns: 1fr; }
+		.lanes { grid-template-columns: 1fr; }
+		.handoff { padding: .6rem 0; }
+		.handoff b { transform: rotate(90deg); }
+		td:first-child { white-space: normal; }
+	}
+</style>
+</head>
+<body>
+
+<header class="hero">
+	<div class="col">
+		<h1>Building a new WLED mode</h1>
+		<p class="lede">In WLED, a "mode" is an <em>effect</em>: a function that WLED calls many times a second to colour
+			the LEDs. This page shows how to add your own effect, then walks through how the TV Ambilight effect was
+			built using the same method.</p>
+
+		<p class="meta" aria-label="Effect metadata string">
+			<span class="k-name">TV Ambilight</span><wbr><span class="k-sl">@Smoothing,<wbr>Saturation,<wbr>Gain,<wbr>Min brightness</span><wbr><span class="k-co">;Fallback</span><span class="k-pa">;</span><span class="k-fl">;1</span><wbr><span class="k-df">;sx=96,<wbr>ix=128,<wbr>c1=128,<wbr>c2=0</span>
+		</p>
+		<div class="decode">
+			<div>
+				<ul class="legend">
+					<li><i class="k-name"></i><span><b>Name</b> shown in the effect list of the app and web UI.</span></li>
+					<li><i class="k-sl"></i><span><b>Slider labels.</b> In order they become Speed, Intensity, Custom 1 and Custom 2 (<code>sx</code>, <code>ix</code>, <code>c1</code>, <code>c2</code>).</span></li>
+					<li><i class="k-co"></i><span><b>Colour slots.</b> One slot, labelled "Fallback".</span></li>
+					<li><i class="k-pa"></i><span><b>Palette.</b> Empty, so the palette picker is hidden.</span></li>
+					<li><i class="k-fl"></i><span><b>Flags.</b> <code>1</code> means it is made for a strip (1D).</span></li>
+					<li><i class="k-df"></i><span><b>Defaults</b> each slider jumps to when you pick the effect.</span></li>
+				</ul>
+			</div>
+			<div class="panel" aria-label="What the WLED UI shows for this effect">
+				<div class="fx">TV Ambilight <small>what the UI draws</small></div>
+				<div class="slider"><span><b>Smoothing</b>96</span><div class="track" style="--v:38%"><div></div></div></div>
+				<div class="slider"><span><b>Saturation</b>128</span><div class="track" style="--v:50%"><div></div></div></div>
+				<div class="slider"><span><b>Gain</b>128</span><div class="track" style="--v:50%"><div></div></div></div>
+				<div class="slider"><span><b>Min brightness</b>0</span><div class="track" style="--v:0%"><div></div></div></div>
+				<div class="swatch"><i></i>Fallback colour</div>
+			</div>
+		</div>
+		<p class="muted" style="margin-top:1.6rem">That one line of text is all WLED needs to build the controls. The full format is in
+			WLED's <a href="https://kno.wled.ge/interfaces/json-api/#effect-metadata">effect metadata docs</a>.</p>
+	</div>
+</header>
+
+<section class="col" aria-labelledby="what">
+	<h2 id="what">What an effect is</h2>
+	<p>An effect is a plain C++ function with no arguments. WLED calls it once per frame for every segment that uses it,
+		up to the frame rate set in LED Preferences. On each call it sets a colour for every LED in that segment,
+		then returns.</p>
+	<p>Everything else comes free, because your effect sits in the same list as WLED's 200-odd built-in ones:</p>
+	<ul>
+		<li>The <strong>official app and web UI</strong> show it, with your sliders and colour slots.</li>
+		<li><strong>Brightness, on/off, transitions, segments, presets, playlists</strong>, schedules, buttons and the JSON API all work with it.</li>
+		<li>WLED still handles the LED driver, colour order, power limiting and Wi-Fi.</li>
+	</ul>
+	<p>Inside the function you read and write the current segment through a few macros:</p>
+	<table>
+		<thead><tr><th>Macro</th><th>What it gives you</th></tr></thead>
+		<tbody>
+			<tr><td><code>SEGMENT</code></td><td>The segment being drawn. <code>SEGMENT.setPixelColor(i, c)</code>, <code>SEGMENT.fill(c)</code>, and the slider values <code>SEGMENT.speed</code>, <code>.intensity</code>, <code>.custom1</code>–<code>.custom3</code>.</td></tr>
+			<tr><td><code>SEGLEN</code></td><td>Number of LEDs in the segment.</td></tr>
+			<tr><td><code>SEGCOLOR(n)</code></td><td>The colour in slot <code>n</code> (0, 1 or 2) as <code>0xWWRRGGBB</code>.</td></tr>
+			<tr><td><code>SEGENV</code></td><td>Per-segment memory: <code>call</code> (0 on the first frame), <code>step</code>, <code>aux0</code>/<code>aux1</code>, and <code>allocateData(bytes)</code> for a bigger buffer in <code>SEGENV.data</code>.</td></tr>
+			<tr><td><code>strip.now</code></td><td>The time of this frame in milliseconds. Use it for all timing.</td></tr>
+		</tbody>
+	</table>
+</section>
+
+<section class="col" aria-labelledby="where">
+	<h2 id="where">Where to put your code</h2>
+	<p>There are three places an effect can live. Pick based on how much it needs besides drawing.</p>
+	<div class="opts">
+		<div>
+			<h3>Inside WLED</h3>
+			<p>Add it to <code>wled00/FX.cpp</code> next to the built-in effects.</p>
+			<p>Only makes sense if you plan to send it to the WLED project. Otherwise every WLED update clashes with your edit.</p>
+		</div>
+		<div>
+			<h3>The user_fx usermod</h3>
+			<p>WLED ships <code>usermods/user_fx/</code>, a ready-made home for extra effects.</p>
+			<p>Good for effects that only draw: no hardware, no settings page.</p>
+		</div>
+		<div class="pick">
+			<h3>Your own usermod</h3>
+			<p>A folder of your own that WLED compiles in. It can add settings, Info page rows, web pages and background tasks.</p>
+			<p class="tag">Used for TV Ambilight, because it also runs a camera.</p>
+		</div>
+	</div>
+	<p>A <strong>usermod</strong> is WLED's plug-in system: a C++ class with hooks such as <code>setup()</code>, <code>loop()</code> and
+		<code>addToConfig()</code>, which WLED calls at the right moments. Registering an effect from a usermod's
+		<code>setup()</code> is exactly what <code>user_fx</code> does, so the effect itself is written the same way in all three places.</p>
+</section>
+
+<section class="col" aria-labelledby="recipe">
+	<h2 id="recipe">The recipe, step by step</h2>
+	<p>This builds a small effect called <strong>Simple Pulse</strong>: the whole strip slowly breathes in the chosen colour. The full
+		code below was compiled against this project's WLED for the ESP32-S3 (it builds; it has not been run on LEDs).</p>
+	<ol class="steps">
+		<li><div>
+			<strong>Make a folder for the usermod</strong>
+			<p>Put it next to <code>usermods/tv_ambilight</code>, outside the <code>WLED</code> folder, so WLED updates never touch it.
+				It needs a <code>library.json</code> so PlatformIO knows how to compile it.</p>
+			<p class="file">usermods/simple_pulse/library.json</p>
+<pre>{
+  "name": "simple_pulse",
+  "build": { "libArchive": false }
+}</pre>
+			<p class="muted"><code>libArchive: false</code> makes sure the linker keeps your code even though nothing calls it directly.</p>
+		</div></li>
+		<li><div>
+			<strong>Write the effect function</strong>
+			<p>Read the sliders, work out the colours for this moment, write them, return. No waiting.</p>
+			<p class="file">usermods/simple_pulse/simple_pulse.cpp</p>
+<pre>#include <span class="s">"wled.h"</span>
+
+<span class="c">// Speed slider = pulse rate, Intensity slider = how deep it dims.</span>
+static void modeSimplePulse() {
+  const uint32_t period = 500 + (255 - SEGMENT.speed) * 20;    <span class="c">// 0.5 s .. 5.6 s per pulse</span>
+  const uint8_t phase = (strip.now % period) * 255 / period;   <span class="c">// position in the pulse, 0..255</span>
+  const uint8_t wave = sin8_t(phase);                          <span class="c">// smooth 0..255..0</span>
+  const uint8_t level = 255 - scale8(255 - wave, SEGMENT.intensity);
+  SEGMENT.fill(color_fade(SEGCOLOR(0), level));
+}</pre>
+			<p class="muted">The brightness comes from <code>strip.now</code>, not from counting calls, so the pulse runs at the same speed at any frame rate.</p>
+		</div></li>
+		<li><div>
+			<strong>Describe its controls</strong>
+			<p>The metadata string from the top of this page. It must be stored in flash with <code>PROGMEM</code>.</p>
+<pre>static const char _data_FX_MODE_SIMPLE_PULSE[] PROGMEM =
+  <span class="s">"Simple Pulse@Speed,Depth;Colour;;1;sx=128,ix=200"</span>;</pre>
+		</div></li>
+		<li><div>
+			<strong>Register it from a usermod</strong>
+			<p><code>strip.addEffect(255, …)</code> puts the effect in the first free slot and returns its number
+				(255 means the list was full). Keep that number if other code needs to recognise your effect.</p>
+<pre>class SimplePulseUsermod : public Usermod {
+  public:
+    void setup() override { strip.addEffect(255, &amp;modeSimplePulse, _data_FX_MODE_SIMPLE_PULSE); }
+    void loop() override {}    <span class="c">// required by Usermod; nothing to do here</span>
+};
+
+static SimplePulseUsermod simplePulse;
+REGISTER_USERMOD(simplePulse);</pre>
+		</div></li>
+		<li><div>
+			<strong>Add it to your build</strong>
+			<p>List the usermod in your own build environment in <code>WLED/platformio_override.ini</code>, one usermod per line.</p>
+<pre>[env:esp32s3_n16r8_tvamb]
+extends = env:esp32s3dev_16MB_opi
+custom_usermods = tv_ambilight = symlink://../usermods/tv_ambilight
+<span class="h">                  simple_pulse = symlink://../usermods/simple_pulse</span></pre>
+			<p class="muted"><code>symlink://</code> makes the build use your folder directly, so you edit in one place.</p>
+		</div></li>
+		<li><div>
+			<strong>Build and flash</strong>
+			<p>From PowerShell (the build tools refuse to run from Git Bash), in the <code>WLED</code> folder:</p>
+<pre>..\.venv\Scripts\pio.exe run -e esp32s3_n16r8_tvamb -t upload --upload-port COM8</pre>
+			<p class="muted">To test without flashing, leave out <code>-t upload --upload-port COM8</code>. Compile errors appear with file and line numbers.</p>
+		</div></li>
+		<li><div>
+			<strong>Pick it in the app</strong>
+			<p>Open WLED in the app or browser, go to the effect list, and choose <em>Simple Pulse</em>. Your two sliders and colour slot appear.
+				Save it as a preset and it works in playlists, schedules and button actions too.</p>
+		</div></li>
+	</ol>
+</section>
+
+<section class="col" aria-labelledby="rules">
+	<h2 id="rules">Rules for effect code</h2>
+	<p>The effect runs inside WLED's main loop, the same loop that serves the web UI and talks to the app. Anything slow
+		in your effect makes all of WLED slow.</p>
+	<div class="dodont">
+		<div class="do">
+			<h3>Do</h3>
+			<ul>
+				<li>Return quickly: a few hundred microseconds is a good target.</li>
+				<li>Use <code>strip.now</code> for all timing.</li>
+				<li>Keep state in <code>SEGENV</code>, so two segments running the same effect don't share it.</li>
+				<li>Set up state when <code>SEGENV.call == 0</code>.</li>
+				<li>If <code>SEGENV.allocateData()</code> fails, draw something simple (like a solid colour) and return.</li>
+				<li>Work for any <code>SEGLEN</code>, including 1 LED.</li>
+			</ul>
+		</div>
+		<div class="dont">
+			<h3>Don't</h3>
+			<ul>
+				<li>Call <code>delay()</code> or wait for anything: a sensor, the network, another task.</li>
+				<li>Use global variables for per-segment state.</li>
+				<li>Allocate memory with <code>new</code> or <code>malloc</code> on every frame.</li>
+				<li>Use floating-point maths in tight loops on the classic ESP32 when integers will do.</li>
+				<li>Write to the LED driver yourself: let WLED do it.</li>
+			</ul>
+		</div>
+	</div>
+	<p>If your effect needs something slow, such as a camera, a microphone or a network request, do the slow part somewhere else and
+		let the effect pick up the latest result. That is the whole idea behind the TV Ambilight design below.</p>
+</section>
+
+<section class="col" aria-labelledby="ambi">
+	<h2 id="ambi">How the TV Ambilight effect is built</h2>
+	<p>Capturing and decoding a camera picture takes tens of milliseconds, far too long for an effect function. So the work is split
+		across the ESP32's two processor cores:</p>
+	<div class="lanes">
+		<div class="lane">
+			<h3>Core 0: camera task</h3>
+			<ol>
+				<li>Grab a 160×120 JPEG from the OV2640</li>
+				<li>Decode it at quarter size (40×30)</li>
+				<li>Average the picture into 16 zone colours</li>
+				<li>Publish the zones with a sequence number</li>
+			</ol>
+			<small>Its own FreeRTOS task, 5 times a second. Allowed to be slow.</small>
+		</div>
+		<div class="handoff" aria-hidden="true"><b>→</b>latest zones, behind a mutex</div>
+		<div class="lane">
+			<h3>Core 1: WLED and the effect</h3>
+			<ol>
+				<li>Copy the latest zones, or keep the old ones if busy</li>
+				<li>Colour-correct them when a new frame arrived</li>
+				<li>Smooth towards them on every frame</li>
+				<li>Blend zones into each LED's colour</li>
+			</ol>
+			<small>The effect function. Never waits for the camera.</small>
+		</div>
+	</div>
+	<p>The key line is the zone read. It tries to take the lock without waiting; if the camera task holds it at that moment, the
+		effect simply keeps the colours it already has and tries again next frame. The LEDs keep updating smoothly whatever the
+		camera is doing.</p>
+
+	<h3>The effect function, shortened</h3>
+	<p class="file">usermods/tv_ambilight/tv_ambilight.cpp</p>
+<pre>void TVAmbilightUsermod::modeTvAmbilight() {
+  TVAmbilightUsermod* um = instance;
+  if (!um || !um-&gt;ledMap || !SEGENV.allocateData(sizeof(TvAmbEffectState))) {
+    SEGMENT.fill(SEGCOLOR(0));                   <span class="c">// no layout yet: behave like "Solid"</span>
+    return;
+  }
+  TvAmbEffectState* st = reinterpret_cast&lt;TvAmbEffectState*&gt;(SEGENV.data);
+  if (SEGENV.call == 0) new (st) TvAmbEffectState();   <span class="c">// first frame: set up this segment's state</span>
+
+  <span class="c">// 1. latest zone colours from the camera task, without waiting</span>
+  RGBColor raw[MAX_ZONES]; uint8_t n; uint32_t seq;
+  if (um-&gt;engine.getZones(raw, n, seq) == ZoneRead::Ok &amp;&amp; seq != st-&gt;lastSeq) {
+    <span class="c">// 2. colour correction, only when a new camera frame arrived</span>
+    for (i...) st-&gt;target[i] = proc.apply(raw[i]);
+    st-&gt;lastSeq = seq;
+  }
+
+  <span class="c">// 3. time-based smoothing on every render frame</span>
+  st-&gt;smoother.update(st-&gt;target, zones, Smoother::alphaFor(dt, tau), out);
+
+  <span class="c">// 4. each LED blends up to four nearby zones, from a table built at start-up</span>
+  for (unsigned i = 0; i &lt; SEGLEN; i++) {
+    const RGBColor c = LedMapper::sample(map[i], out);
+    SEGMENT.setPixelColor(i, RGBW32(c.r, c.g, c.b, 0));
+  }
+}</pre>
+
+	<h3>What the sliders do</h3>
+	<table>
+		<thead><tr><th>Slider</th><th>Field</th><th>Effect</th></tr></thead>
+		<tbody>
+			<tr><td>Smoothing</td><td><code>speed</code></td><td>Fade time from 0 to 3 s. It grows with the square of the slider, so the low end has fine control. Default 96 ≈ 0.4 s.</td></tr>
+			<tr><td>Saturation</td><td><code>intensity</code></td><td>128 leaves colours as they are; lower is paler, higher is more vivid (up to 2×).</td></tr>
+			<tr><td>Gain</td><td><code>custom1</code></td><td>Brightens the camera colours before WLED's own brightness. 128 = unchanged.</td></tr>
+			<tr><td>Min brightness</td><td><code>custom2</code></td><td>Keeps dark scenes from turning the LEDs fully off.</td></tr>
+		</tbody>
+	</table>
+
+	<h3>What the usermod adds around the effect</h3>
+	<p>The effect is the visible part. The usermod class around it does everything that is not drawing:</p>
+	<table>
+		<thead><tr><th>Usermod hook</th><th>Used for</th></tr></thead>
+		<tbody>
+			<tr><td><code>setup()</code></td><td>Claims the camera pins, registers the effect and the calibration web pages.</td></tr>
+			<tr><td><code>loop()</code></td><td>Applies changed settings, and starts the camera only while some segment uses the effect (stops it after 10 s idle).</td></tr>
+			<tr><td><code>addToConfig()</code> / <code>readFromConfig()</code></td><td>The settings on the Usermods page: pins, LED counts per edge, zone grid, colour calibration, camera options.</td></tr>
+			<tr><td><code>addToJsonInfo()</code></td><td>The rows on the Info page: camera status, frame rate, timing, memory, a TV-mode button.</td></tr>
+			<tr><td><code>readFromJsonState()</code></td><td>The <code>{"TVAmbilight":{"on":true}}</code> JSON switch that puts the main segment into the effect and back.</td></tr>
+			<tr><td><code>onUpdateBegin()</code></td><td>Stops the camera before an over-the-air update, to free memory.</td></tr>
+		</tbody>
+	</table>
+	<p>All the image maths (the zone grid, averaging, colour correction, smoothing and LED mapping) lives in
+		<code>usermods/tv_ambilight/core/</code> as plain C++ with no WLED or ESP32 code. That is what lets it be tested on a PC.</p>
+</section>
+
+<section class="col" aria-labelledby="process">
+	<h2 id="process">How the work was done</h2>
+	<ol class="steps">
+		<li><div><strong>Read before writing</strong><p>Read WLED's effect, usermod, segment and pin-manager code, and the camera driver's source, to find out what can clash. That turned up the real problems early: the camera needs a 32 KB block of memory on the classic ESP32, and it shares hardware with the sound-reactive usermod there and with the parallel LED driver on the S3.</p></div></li>
+		<li><div><strong>Choose the least invasive shape</strong><p>An effect inside a usermod kept outside the WLED folder, instead of WLED's "realtime" mode or editing WLED. That keeps presets, the app and segments working and makes WLED updates easy.</p></div></li>
+		<li><div><strong>Build the camera part alone</strong><p>A camera manager and a background task, with error handling and Info page status, before any LED code existed.</p></div></li>
+		<li><div><strong>Write the maths as testable C++</strong><p>Zone grid, averaging, colour, smoothing and LED mapping, with 24 tests (2,043 checks) that run on the PC in seconds. The tests were checked by breaking the mapper on purpose and confirming they fail.</p></div></li>
+		<li><div><strong>Connect it to WLED</strong><p>Register the effect, map the sliders, add the TV-mode switch, start the camera only while needed.</p></div></li>
+		<li><div><strong>Add calibration and diagnostics</strong><p>The corner-dragging calibration page, settings checks, timing and memory figures on the Info page. The page was tried in a browser against a fake device.</p></div></li>
+		<li><div><strong>Review and measure</strong><p>A code review against WLED's own rules, fixes for what it found, memory use measured for every board, and documentation.</p></div></li>
+	</ol>
+	<p>Every step ended with a build for each board, so a mistake never got far. What it has <strong>not</strong> had is a run on real
+		hardware: the camera, the LEDs and the timing still need checking on your board, using the H1–H16 checklist in
+		<code>docs/testing.md</code>.</p>
+</section>
+
+<section class="col" aria-labelledby="hit">
+	<h2 id="hit">Problems hit along the way</h2>
+	<p>These are worth knowing before you write your own; most will catch any new usermod.</p>
+	<table>
+		<thead><tr><th>Problem</th><th>Cause</th><th>Fix</th></tr></thead>
+		<tbody>
+			<tr><td>Build fails in Git Bash</td><td>The ESP-IDF tools refuse to run under MSYS.</td><td>Always build from PowerShell.</td></tr>
+			<tr><td>Strange compile errors in WLED's <code>const.h</code></td><td>A constant was named <code>MAX_LEDS</code>, which WLED already defines as a macro.</td><td>Renamed it <code>MAX_LAYOUT_LEDS</code>. Give your names a prefix.</td></tr>
+			<tr><td>Settings could change halfway through a frame</td><td>WLED reads saved settings on the web server task, while the effect runs on the main loop.</td><td>The web task writes a pending copy under a lock; the main loop applies it.</td></tr>
+			<tr><td>One web route answered another's requests</td><td>WLED's web server treats <code>/ambilight</code> as matching <code>/ambilight/status</code> too.</td><td>Flat names: <code>/ambilight-status</code>, <code>/ambilight-frame.jpg</code>.</td></tr>
+			<tr><td>Camera could be reset by the LED driver on the S3</td><td>WLED's parallel LED output resets the same hardware block the camera uses.</td><td>Keep LEDs on the RMT driver (up to 4 outputs).</td></tr>
+			<tr><td>Camera and sound-reactive clash on the classic ESP32</td><td>Both need the I2S0 peripheral.</td><td>The usermod refuses to start the camera and says why on the Info page.</td></tr>
+		</tbody>
+	</table>
+</section>
+
+<section class="col" aria-labelledby="next">
+	<h2 id="next">Try it yourself</h2>
+	<ol>
+		<li>Create <code>usermods/simple_pulse/</code> with the two files from the recipe, add it to <code>custom_usermods</code>, build and flash.</li>
+		<li>Change the maths: make the pulse travel along the strip by adding <code>i * 8</code> to <code>phase</code> per LED and drawing with <code>SEGMENT.setPixelColor()</code> in a loop.</li>
+		<li>Use the second colour slot: change the metadata to <code>;Colour,Background;</code> and blend between <code>SEGCOLOR(0)</code> and <code>SEGCOLOR(1)</code> with <code>color_blend()</code>.</li>
+		<li>Read <code>usermods/user_fx/user_fx.cpp</code> in the WLED folder: eight complete effects written this way.</li>
+	</ol>
+	<div class="note">
+		<p>To share an effect with others, the WLED project asks that it be offered through its own repository, with the rules in
+			<code>WLED/AGENTS.md</code> and <code>WLED/CONTRIBUTING.md</code>. Code written with AI help must be marked as such.</p>
+	</div>
+</section>
+
+<footer class="col">
+	Written 9 December 2026 for the TV Ambilight project. Related: <code>docs/project-overview.html</code> (what was built),
+	<code>docs/build-and-flash.md</code>, <code>usermods/tv_ambilight/readme.md</code>.
+</footer>
+
+</body>
+</html>

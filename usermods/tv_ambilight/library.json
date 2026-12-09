@@ -1,0 +1,6 @@
+{
+  "name": "tv_ambilight",
+  "build": { "libArchive": false },
+  "platforms": ["espressif32"],
+  "dependencies": {}
+}

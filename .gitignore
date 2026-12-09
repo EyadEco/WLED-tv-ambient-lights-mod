@@ -1,0 +1,8 @@
+# Upstream WLED clone: its own git repository (see README.md for the pinned commit)
+WLED/
+
+# Python virtual environment with PlatformIO
+.venv/
+
+# Host test build output
+test/host/build/
